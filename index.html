@@ -878,7 +878,7 @@ function touchSolid(h){
    they lean a little behind it, and none of them ever reaches below the real floor, so the body cannot catch on the ground. */
 function bodyPoints(){
   const hh=Math.max(.5,head.y),s=Math.min(1,hh/1.5);
-  return [[hh,0,.17],[hh*.72,.06,.22*s],[hh*.48,.1,.2*s]];   // height above the real floor, lean back, radius
+  return [[hh,0,.14],[hh*.72,.06,.14*s],[hh*.5,.1,.1*s]];   // height above the real floor, lean back, radius
 }
 function resolveSolids(){
   if(!solids.length)return null;
