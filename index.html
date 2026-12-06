@@ -1,0 +1,582 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gorilla Move</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=IBM+Plex+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: live 3D preview beside one control card; stacks on phones. Single dark look by design (VR scene is dark). */
+:root{
+  --bg:#070a10;
+  --panel:#0d131c;
+  --line:#1e2b3b;
+  --fg:#e6edf5;
+  --dim:#8a9bb0;
+  --left:#5ac8fa;
+  --right:#ff9f5a;
+  --ok:#7be0a4;
+  --bad:#ff7b7b;
+  --display:'Space Grotesk',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --mono:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace;
+  color-scheme:dark;
+}
+html,body{height:100%}
+body{
+  margin:0;box-sizing:border-box;background:var(--bg);color:var(--fg);font:15px/1.5 var(--display);
+  padding-block:16px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));
+}
+.app{min-height:100%;display:grid;gap:16px;grid-template-columns:minmax(0,1fr);align-content:start}
+.stage{position:relative;min-width:0;aspect-ratio:16/9;max-height:60vh;background:#000;border:1px solid var(--line);overflow:hidden}
+canvas{width:100%;height:100%;display:block}
+.tag{position:absolute;left:12px;bottom:10px;font:400 12px/1 var(--mono);color:var(--dim);letter-spacing:.04em}
+.card{min-width:0;background:var(--panel);border:1px solid var(--line);padding:20px;display:flex;flex-direction:column;gap:16px}
+h1{margin:0;font:700 clamp(28px,5vw,40px)/1 var(--display);letter-spacing:-.01em;text-wrap:balance}
+h1 span{color:var(--left)}
+.lead{margin:0;color:var(--dim);text-wrap:pretty}
+.steps{margin:0;padding-left:1.2em;display:flex;flex-direction:column;gap:6px}
+.steps li::marker{color:var(--right);font-family:var(--mono)}
+fieldset{margin:0;padding:0;border:0;display:flex;flex-direction:column;gap:12px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;align-items:baseline}
+.row label{font-weight:500}
+.row output{font:600 13px var(--mono);color:var(--left)}
+.row small{grid-column:1 / -1;color:var(--dim);font-size:12px}
+input[type=range]{grid-column:1 / -1;width:100%;margin:4px 0 0;accent-color:var(--left)}
+.go{font:700 18px/1 var(--display);letter-spacing:.02em;background:var(--left);color:#04121a;border:0;padding:15px 18px;cursor:pointer}
+.go:hover:not(:disabled){background:#7ad6ff}
+.go:disabled{background:#1b2735;color:#5d6f84;cursor:not-allowed}
+.go:focus-visible,input:focus-visible{outline:2px solid var(--fg);outline-offset:3px}
+.status{margin:0;min-height:3em;font:400 13px/1.5 var(--mono);color:var(--dim)}
+.status.ok{color:var(--ok)}
+.status.bad{color:var(--bad)}
+.hint{margin:0;font-size:12px;color:var(--dim)}
+.mp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) auto;gap:8px;align-items:end}
+.mp label{display:block;font-size:12px;color:var(--dim);margin-bottom:4px}
+input[type=text]{width:100%;box-sizing:border-box;background:#09101a;color:var(--fg);border:1px solid var(--line);padding:10px;font:600 14px var(--mono);border-radius:0}
+#room{text-transform:uppercase}
+.alt{font:700 14px/1 var(--display);background:transparent;color:var(--left);border:1px solid var(--left);padding:11px 14px;cursor:pointer}
+.alt:hover{background:rgba(90,200,250,.12)}
+.alt:focus-visible{outline:2px solid var(--fg);outline-offset:3px}
+.sub{margin:0;font-size:12px;color:var(--dim)}
+@media (max-width:440px){.mp{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.mp .alt{grid-column:1 / -1}}
+@media (min-width:860px){
+  .app{height:100%;grid-template-columns:minmax(0,1fr) 380px;align-content:stretch}
+  .stage{aspect-ratio:auto;max-height:none;height:100%}
+  .card{overflow:auto}
+}
+</style>
+</head>
+<body>
+
+<div class="app">
+  <div class="stage" id="stage">
+    <canvas id="cv" aria-label="Preview of the VR scene"></canvas>
+    <span class="tag">PREVIEW. ENTER VR TO PLAY.</span>
+  </div>
+  <section class="card">
+    <h1>Gorilla <span>Move</span></h1>
+    <p class="lead">Arm-only movement for VR. Plant your hands on the floor, then push or pull to move or launch yourself. There is no map yet, only a floor to push against.</p>
+    <ol class="steps">
+      <li>Open this page in your headset's browser, or in a desktop browser with your headset connected.</li>
+      <li>Press Enter VR and make sure you have room around you.</li>
+      <li>Reach down until your hands touch the floor, then push or pull. Swing both arms down to jump.</li>
+    </ol>
+    <fieldset>
+      <div class="row">
+        <label for="reach">Arm reach</label><output id="reachOut" for="reach">1.60x</output>
+        <input id="reach" type="range" min="1" max="2.5" step="0.05" value="1.6">
+        <small>How far your virtual arms stretch past your real ones. Raise it if you cannot reach the floor.</small>
+      </div>
+      <div class="row">
+        <label for="boost">Launch strength</label><output id="boostOut" for="boost">1.00x</output>
+        <input id="boost" type="range" min="0.5" max="2" step="0.05" value="1">
+        <small>How much speed you keep when your hands leave the floor.</small>
+      </div>
+    </fieldset>
+    <fieldset>
+      <p class="sub">Multiplayer. Friends who use the same room code end up in the same room. One player is "it" and tags others by touching them with a hand.</p>
+      <div class="mp">
+        <div><label for="room">Room code</label><input id="room" type="text" maxlength="8" autocomplete="off" spellcheck="false"></div>
+        <div><label for="pname">Your name</label><input id="pname" type="text" maxlength="16" autocomplete="off" spellcheck="false"></div>
+        <button class="alt" id="join" type="button">Join</button>
+      </div>
+      <p class="status" id="netstatus" role="status">Not connected.</p>
+    </fieldset>
+    <button class="go" id="enter" disabled>Enter VR</button>
+    <p class="status" id="status" role="status">Checking for VR support...</p>
+    <p class="hint">Press a thumbstick in VR to return to your starting spot. Other players only see you once you are in VR.</p>
+  </section>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(()=>{
+const $=id=>document.getElementById(id);
+const btn=$('enter'),statusEl=$('status'),stage=$('stage'),canvas=$('cv');
+const clampn=(v,a,b)=>Math.max(a,Math.min(b,v));
+function setStatus(t,k){statusEl.textContent=t;statusEl.className='status'+(k?' '+k:'');}
+function load(k,d){try{const v=parseFloat(localStorage.getItem('gm-'+k));return isFinite(v)?v:d;}catch(e){return d;}}
+function save(k,v){try{localStorage.setItem('gm-'+k,String(v));}catch(e){}}
+
+/* ---------- settings ---------- */
+const cfg={reach:clampn(load('reach',1.6),1,2.5),boost:clampn(load('boost',1),.5,2)};
+const reachEl=$('reach'),boostEl=$('boost'),reachOut=$('reachOut'),boostOut=$('boostOut');
+function syncOut(){reachOut.textContent=cfg.reach.toFixed(2)+'x';boostOut.textContent=cfg.boost.toFixed(2)+'x';}
+reachEl.value=cfg.reach;boostEl.value=cfg.boost;syncOut();
+reachEl.addEventListener('input',()=>{cfg.reach=clampn(parseFloat(reachEl.value)||1.6,1,2.5);save('reach',cfg.reach);syncOut();});
+boostEl.addEventListener('input',()=>{cfg.boost=clampn(parseFloat(boostEl.value)||1,.5,2);save('boost',cfg.boost);syncOut();});
+
+if(typeof THREE==='undefined'){setStatus('The 3D engine did not load. Check your connection and reload the page.','bad');return;}
+let renderer;
+try{renderer=new THREE.WebGLRenderer({canvas,antialias:true});}
+catch(e){setStatus('WebGL is not available here, so neither the preview nor VR can start.','bad');return;}
+renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
+renderer.xr.enabled=true;
+try{renderer.xr.setReferenceSpaceType('local-floor');}catch(e){}
+
+/* ---------- scene: just a floor ---------- */
+const PI=Math.PI,UP=new THREE.Vector3(0,1,0);
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x070a10);
+scene.fog=new THREE.Fog(0x070a10,14,95);
+const camera=new THREE.PerspectiveCamera(70,16/9,.05,220);
+const rig=new THREE.Group();rig.add(camera);scene.add(rig);
+
+const floor=new THREE.Group();scene.add(floor);
+floor.add(new THREE.Mesh(new THREE.PlaneGeometry(400,400).rotateX(-PI/2),new THREE.MeshBasicMaterial({color:0x0b121b})));
+const gridFine=new THREE.GridHelper(200,200,0x24364a,0x16212e);gridFine.position.y=.003;floor.add(gridFine);
+const gridMajor=new THREE.GridHelper(200,20,0x4d7194,0x4d7194);gridMajor.position.y=.005;floor.add(gridMajor);
+(function stars(){
+  const n=500,p=new Float32Array(n*3);
+  for(let i=0;i<n;i++){const a=Math.random()*PI*2,u=Math.random()*.95+.05,r=Math.sqrt(1-u*u)*160;p[i*3]=Math.cos(a)*r;p[i*3+1]=u*160;p[i*3+2]=Math.sin(a)*r;}
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(p,3));
+  scene.add(new THREE.Points(g,new THREE.PointsMaterial({color:0x9fb4cc,size:1.6,sizeAttenuation:false,fog:false})));
+})();
+
+/* ---------- hands ---------- */
+const R=.09;                       // hand collision radius in metres
+const hands=[0,1].map(i=>{
+  const grip=renderer.xr.getControllerGrip(i);rig.add(grip);
+  const color=i?0xff9f5a:0x5ac8fa;
+  const mat=new THREE.MeshBasicMaterial({color});
+  const mesh=new THREE.Mesh(new THREE.SphereGeometry(R,20,14),mat);mesh.visible=false;rig.add(mesh);
+  const arm=new THREE.Mesh(new THREE.CylinderGeometry(.028,.045,1,10),new THREE.MeshBasicMaterial({color:i?0x8a5429:0x2e6f91}));arm.visible=false;rig.add(arm);
+  const discMat=new THREE.MeshBasicMaterial({color,transparent:true,opacity:0,depthWrite:false});
+  const disc=new THREE.Mesh(new THREE.CircleGeometry(.16,24).rotateX(-PI/2),discMat);disc.position.y=.008;scene.add(disc);
+  const h={i,grip,mesh,arm,disc,mat,discMat,base:color,tracked:false,src:null,side:i?1:-1,
+    raw:new THREE.Vector3(),cur:new THREE.Vector3(),prev:new THREE.Vector3(),hasPrev:false,touching:false,was:false};
+  grip.addEventListener('connected',e=>{
+    h.src=e.data||null;
+    const hd=e.data&&e.data.handedness;
+    if(hd==='left'||hd==='right'){h.side=hd==='left'?-1:1;const c=hd==='left'?0x5ac8fa:0xff9f5a;h.base=c;paintHand(h);arm.material.color.setHex(hd==='left'?0x2e6f91:0x8a5429);}
+  });
+  grip.addEventListener('disconnected',()=>{h.src=null;h.tracked=false;h.hasPrev=false;});
+  return h;
+});
+
+/* ---------- audio + haptics ---------- */
+let ac=null;
+function audioInit(){try{if(!ac)ac=new (window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume();}catch(e){ac=null;}}
+function thud(v){
+  if(!ac)return;
+  try{
+    const n=Math.floor(ac.sampleRate*.12),b=ac.createBuffer(1,n,ac.sampleRate),d=b.getChannelData(0);
+    for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/n,3);
+    const s=ac.createBufferSource();s.buffer=b;
+    const f=ac.createBiquadFilter();f.type='lowpass';f.frequency.value=380;
+    const g=ac.createGain();g.gain.value=.12+.5*v;
+    s.connect(f);f.connect(g);g.connect(ac.destination);s.start();
+  }catch(e){}
+}
+function pulse(h,strength,ms){
+  try{const gp=h.src&&h.src.gamepad,a=gp&&gp.hapticActuators&&gp.hapticActuators[0];if(a&&a.pulse)a.pulse(strength,ms);}catch(e){}
+}
+
+/* ---------- locomotion state ---------- */
+const GRAV=9.8,MAX_SPEED=12;
+const vel=new THREE.Vector3(),hist=[],head=new THREE.Vector3(),headQ=new THREE.Quaternion(),right=new THREE.Vector3(),
+  sum=new THREE.Vector3(),before=new THREE.Vector3(),tv1=new THREE.Vector3(),tv2=new THREE.Vector3();
+let wasContact=false;
+const spawn=new THREE.Vector3();
+
+function resetPlayer(){
+  rig.position.set(spawn.x,0,spawn.z);vel.set(0,0,0);hist.length=0;wasContact=false;
+  for(const h of hands){h.hasPrev=false;h.was=false;}
+}
+function placeArm(arm,s,e){
+  tv1.copy(e).sub(s);const L=tv1.length();
+  if(L<1e-4){arm.visible=false;return;}
+  arm.visible=true;arm.position.copy(s).add(e).multiplyScalar(.5);
+  arm.scale.set(1,L,1);arm.quaternion.setFromUnitVectors(UP,tv1.multiplyScalar(1/L));
+}
+function showHand(h,shoulder){
+  // the sphere never draws below the floor, even while your real hand is lower
+  h.mesh.position.set(h.cur.x,Math.max(h.cur.y,R-rig.position.y),h.cur.z);h.mesh.visible=true;
+  placeArm(h.arm,shoulder,h.mesh.position);
+  const wx=rig.position.x+h.mesh.position.x,wz=rig.position.z+h.mesh.position.z;
+  const height=Math.max(0,rig.position.y+h.mesh.position.y-R);
+  h.disc.position.x=wx;h.disc.position.z=wz;
+  h.discMat.opacity=clampn(1-height/.7,0,1)*.55;
+  const sc=1+height*.9;h.disc.scale.set(sc,1,sc);
+}
+
+function vr(dt,frame){
+  const ref=renderer.xr.getReferenceSpace();
+  const pose=(ref&&frame.getViewerPose)?frame.getViewerPose(ref):null;
+  if(!pose)return;
+  const p=pose.transform.position,q=pose.transform.orientation;
+  head.set(p.x,p.y,p.z);headQ.set(q.x,q.y,q.z,q.w);
+  right.set(1,0,0).applyQuaternion(headQ);right.y=0;
+  if(right.lengthSq()<1e-4)right.set(1,0,0);right.normalize();
+
+  // 1. where each virtual hand is, and which ones are touching the floor
+  let nMove=0,contact=false,wantReset=false;
+  sum.set(0,0,0);
+  for(const h of hands){
+    h.tracked=!!h.grip.visible;
+    if(!h.tracked){h.hasPrev=false;h.touching=false;h.was=false;h.mesh.visible=false;h.arm.visible=false;h.discMat.opacity=0;continue;}
+    h.raw.copy(h.grip.position);
+    h.cur.copy(h.raw).sub(head).multiplyScalar(cfg.reach).add(head);
+    h.touching=(rig.position.y+h.cur.y-R)<.002;
+    if(h.touching){
+      contact=true;
+      if(h.hasPrev){sum.add(h.prev).sub(h.cur);nMove++;}
+    }
+    try{const gp=h.src&&h.src.gamepad;if(gp&&gp.buttons[3]&&gp.buttons[3].pressed)wantReset=true;}catch(e){}
+  }
+  if(wantReset){resetPlayer();return;}
+
+  // 2. touching hands hold still in the world, so your body moves the other way
+  before.copy(rig.position);
+  if(nMove>0){sum.multiplyScalar(1/nMove);rig.position.add(sum);}
+  let pen=0;
+  for(const h of hands)if(h.tracked&&h.touching)pen=Math.max(pen,R-(rig.position.y+h.cur.y));
+  if(pen>0)rig.position.y+=pen;
+  if(rig.position.y<0)rig.position.y=0;
+
+  if(contact){
+    tv1.copy(rig.position).sub(before).multiplyScalar(1/dt);
+    hist.push(tv1.clone());if(hist.length>6)hist.shift();
+    wasContact=true;
+    vel.set(0,0,0);
+  }else{
+    if(wasContact){
+      // hands just left the floor: keep the speed you were pushing with
+      vel.set(0,0,0);for(const v of hist)vel.add(v);
+      if(hist.length)vel.multiplyScalar(cfg.boost/hist.length);
+      if(vel.length()>MAX_SPEED)vel.setLength(MAX_SPEED);
+      hist.length=0;wasContact=false;
+    }
+    vel.y-=GRAV*dt;
+    rig.position.addScaledVector(vel,dt);
+    if(rig.position.y<=0){
+      rig.position.y=0;if(vel.y<0)vel.y=0;
+      const f=Math.pow(.002,dt);vel.x*=f;vel.z*=f;     // grip on landing
+    }else{
+      const f=Math.pow(.99,dt*60);vel.x*=f;vel.z*=f;   // faint air drag
+    }
+  }
+
+  // 3. draw hands, arms, and the floor marker under each hand
+  for(const h of hands){
+    if(!h.tracked)continue;
+    tv2.copy(head);tv2.y-=.22;tv2.addScaledVector(right,h.side*.2);
+    showHand(h,tv2);
+    if(h.touching&&!h.was){
+      const speed=h.hasPrev?h.cur.distanceTo(h.prev)/dt:0,s=clampn(speed/3,.15,1);
+      pulse(h,s,40);thud(s);
+    }
+    h.was=h.touching;
+    h.prev.copy(h.cur);h.hasPrev=true;
+  }
+}
+
+/* ---------- 2D preview (not in VR) ---------- */
+function idle(t){
+  const a=t*.12;
+  camera.position.set(Math.sin(a)*3.4,1.45,Math.cos(a)*3.4);camera.lookAt(0,.7,0);
+  for(const h of hands){
+    const s=h.side,ph=t*1.7+(s>0?1.6:0);
+    h.cur.set(s*.38,R+(.5+.5*Math.sin(ph))*.7,.15*Math.cos(ph));
+    tv2.set(s*.2,1.3,0);
+    showHand(h,tv2);
+  }
+}
+
+/* ---------- multiplayer ---------- */
+const roomEl=$('room'),nameEl=$('pname'),joinBtn=$('join'),netEl=$('netstatus');
+function netStatus(t,k){netEl.textContent=t;netEl.className='status'+(k?' '+k:'');}
+const cleanRoom=s=>String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,8)||'LOBBY';
+const cleanName=s=>String(s||'').replace(/[^\w \-]/g,'').trim().slice(0,16)||'Gorilla';
+function loadS(k,d){try{return localStorage.getItem('gm-'+k)||d;}catch(e){return d;}}
+function saveS(k,v){try{localStorage.setItem('gm-'+k,v);}catch(e){}}
+roomEl.value=cleanRoom(loadS('room','LOBBY'));
+nameEl.value=cleanName(loadS('name','Gorilla'+Math.floor(Math.random()*900+100)));
+
+const net={ws:null,id:null,room:null,slot:0,it:null,localIt:false,fails:0,everOpen:false,noRetry:false,timer:0,lastSend:0};
+const remotes=new Map();
+const COLORS=[0xff6b6b,0xffd166,0x06d6a0,0x4cc9f0,0xb388ff,0xff9f1c,0xf15bb5,0x9ef01a,0x8ecae6,0xe9c46a];
+const SPH=new THREE.SphereGeometry(1,16,12),ARM_G=new THREE.CylinderGeometry(.028,.045,1,8);
+const rf=new THREE.Vector3(),rs=new THREE.Vector3(),rq=new THREE.Vector3();
+
+/* what you see in VR: a small panel at the top of your view */
+const hudCv=document.createElement('canvas');hudCv.width=512;hudCv.height=128;
+const hudTex=new THREE.CanvasTexture(hudCv);
+const hud=new THREE.Sprite(new THREE.SpriteMaterial({map:hudTex,transparent:true,depthTest:false,depthWrite:false,fog:false}));
+hud.scale.set(.56,.14,1);hud.position.set(0,.27,-.8);hud.renderOrder=999;hud.visible=false;camera.add(hud);
+let hudKey='',hudFlashText='',hudFlashT=0;
+function hudUpdate(){
+  hud.visible=!!net.id;
+  let l1='',l2='',hot=false;
+  if(net.id){
+    const n=remotes.size+1;
+    l1='ROOM '+net.room+'   '+n+(n>1?' PLAYERS':' PLAYER');
+    if(n<2)l2='WAITING FOR PLAYERS';
+    else if(net.it===net.id){l2='YOU ARE IT. TAG SOMEONE';hot=true;}
+    else{const r=remotes.get(net.it);l2=r?'IT: '+r.name.toUpperCase():'';}
+  }
+  if(hudFlashT>0){l2=hudFlashText;hot=hudFlashText==='YOU ARE IT';}
+  const key=l1+'|'+l2+'|'+hot;
+  if(key===hudKey)return;hudKey=key;
+  const x=hudCv.getContext('2d');
+  x.clearRect(0,0,512,128);x.fillStyle='rgba(6,10,16,.6)';x.fillRect(0,0,512,128);
+  x.textAlign='center';x.textBaseline='middle';
+  x.font='600 28px monospace';x.fillStyle='#9fb4cc';x.fillText(l1,256,36,490);
+  x.font='700 38px sans-serif';x.fillStyle=hot?'#ff5a4a':'#ffffff';x.fillText(l2,256,88,490);
+  hudTex.needsUpdate=true;
+}
+function hudFlash(t){hudFlashText=t;hudFlashT=1.6;hudUpdate();}
+
+function paintHand(h){const c=net.localIt?0xff3030:h.base;h.mat.color.setHex(c);h.discMat.color.setHex(c);}
+function setLocalIt(v){net.localIt=!!v;hands.forEach(paintHand);}
+
+/* other players */
+function labelTexture(text,hot){
+  const c=document.createElement('canvas');c.width=256;c.height=64;
+  const x=c.getContext('2d'),t=(hot?'IT  ':'')+text;
+  x.font='700 32px sans-serif';x.textAlign='center';x.textBaseline='middle';
+  x.lineWidth=6;x.strokeStyle='rgba(0,0,0,.75)';x.strokeText(t,128,34,244);
+  x.fillStyle=hot?'#ff5a4a':'#ffffff';x.fillText(t,128,34,244);
+  return new THREE.CanvasTexture(c);
+}
+function addRemote(p){
+  if(remotes.has(p.id)||p.id===net.id)return;
+  const col=COLORS[(p.color|0)%COLORS.length],dark=new THREE.Color(col).multiplyScalar(.7);
+  const g=new THREE.Group();g.visible=false;scene.add(g);
+  const mats=[];
+  const mk=(c)=>{const m=new THREE.MeshBasicMaterial({color:c});mats.push(m);return m;};
+  const headMat=mk(col),bodyMat=mk(dark),handMat=mk(col),armMat=mk(dark);
+  const head=new THREE.Mesh(SPH,headMat);head.scale.setScalar(.13);g.add(head);
+  const white=mk(0xffffff),black=mk(0x111111);
+  for(const s of [-1,1]){
+    const eye=new THREE.Mesh(SPH,white);eye.scale.setScalar(.22);eye.position.set(s*.38,.2,-.88);head.add(eye);
+    const pup=new THREE.Mesh(SPH,black);pup.scale.setScalar(.5);pup.position.set(0,0,-.75);eye.add(pup);
+  }
+  const body=new THREE.Mesh(SPH,bodyMat);body.scale.set(.2,.3,.16);g.add(body);
+  const hm=[0,1].map(()=>{const m=new THREE.Mesh(SPH,handMat);m.scale.setScalar(R);m.visible=false;g.add(m);return m;});
+  const am=[0,1].map(()=>{const m=new THREE.Mesh(ARM_G,armMat);m.visible=false;g.add(m);return m;});
+  const lab=new THREE.Sprite(new THREE.SpriteMaterial({map:labelTexture(p.name,false),transparent:true,depthWrite:false,fog:false}));
+  lab.scale.set(.7,.175,1);g.add(lab);
+  remotes.set(p.id,{id:p.id,name:p.name,col,dark,g,head,body,hands:hm,arms:am,label:lab,mats,headMat,bodyMat,hot:false,hasPose:false,snap:true,had:[false,false],
+    target:{h:null,q:null,l:null,r:null},c:{h:new THREE.Vector3(),q:new THREE.Quaternion(),l:new THREE.Vector3(),r:new THREE.Vector3()}});
+  refreshRemoteIt();
+}
+function removeRemote(id){
+  const r=remotes.get(id);if(!r)return;
+  scene.remove(r.g);r.mats.forEach(m=>m.dispose());
+  if(r.label.material.map)r.label.material.map.dispose();r.label.material.dispose();
+  remotes.delete(id);
+}
+function clearRemotes(){for(const id of [...remotes.keys()])removeRemote(id);}
+function refreshRemoteIt(){
+  for(const r of remotes.values()){
+    const hot=net.it===r.id;
+    if(hot===r.hot&&r.label.material.map)continue;
+    r.hot=hot;
+    r.headMat.color.setHex(hot?0xff3030:r.col);
+    r.bodyMat.color.setHex(hot?0xa01818:r.dark.getHex());
+    if(r.label.material.map)r.label.material.map.dispose();
+    r.label.material.map=labelTexture(r.name,hot);r.label.material.needsUpdate=true;
+  }
+}
+function setTarget(r,m){
+  const t=r.target;
+  t.h=(t.h||new THREE.Vector3()).set(m.h[0],m.h[1],m.h[2]);
+  t.q=(t.q||new THREE.Quaternion()).set(m.q[0],m.q[1],m.q[2],m.q[3]).normalize();
+  t.l=m.l?(t.l||new THREE.Vector3()).set(m.l[0],m.l[1],m.l[2]):null;
+  t.r=m.r?(t.r||new THREE.Vector3()).set(m.r[0],m.r[1],m.r[2]):null;
+  if(!r.hasPose){r.hasPose=true;r.snap=true;}
+}
+function updateRemotes(dt){
+  const k=1-Math.exp(-dt*16);
+  for(const r of remotes.values()){
+    if(!r.hasPose)continue;
+    const t=r.target,kk=r.snap?1:k;r.snap=false;
+    r.c.h.lerp(t.h,kk);r.c.q.slerp(t.q,kk);
+    r.g.visible=true;
+    r.head.position.copy(r.c.h);r.head.quaternion.copy(r.c.q);
+    rf.set(0,0,-1).applyQuaternion(r.c.q);
+    r.body.position.set(r.c.h.x,r.c.h.y-.42,r.c.h.z);r.body.rotation.y=Math.atan2(-rf.x,-rf.z);
+    rs.set(1,0,0).applyQuaternion(r.c.q);rs.y=0;if(rs.lengthSq()<1e-4)rs.set(1,0,0);rs.normalize();
+    rq.copy(r.c.h);rq.y-=.22;
+    for(let i=0;i<2;i++){
+      const key=i?'r':'l',tg=t[key],hm=r.hands[i],am=r.arms[i];
+      if(!tg){hm.visible=false;am.visible=false;r.had[i]=false;continue;}
+      r.c[key].lerp(tg,r.had[i]?kk:1);r.had[i]=true;
+      hm.visible=true;hm.position.copy(r.c[key]);
+      tv2.copy(rq).addScaledVector(rs,(i?1:-1)*.2);
+      placeArm(am,tv2,hm.position);
+    }
+    r.label.position.set(r.c.h.x,r.c.h.y+.34,r.c.h.z);
+  }
+}
+
+/* sending your own pose, about 20 times a second */
+function sendPose(now){
+  const ws=net.ws;
+  if(!ws||ws.readyState!==1||net.id===null||now-net.lastSend<50)return;
+  net.lastSend=now;
+  const rp=rig.position,f=v=>+v.toFixed(3);
+  const H=[f(rp.x+head.x),f(rp.y+head.y),f(rp.z+head.z)],Q=[f(headQ.x),f(headQ.y),f(headQ.z),f(headQ.w)];
+  const hl=hands[0].side<=hands[1].side?hands[0]:hands[1],hr=hl===hands[0]?hands[1]:hands[0];
+  const W=h=>h.tracked?[f(rp.x+h.mesh.position.x),f(rp.y+h.mesh.position.y),f(rp.z+h.mesh.position.z)]:null;
+  ws.send(JSON.stringify({t:'pose',h:H,q:Q,l:W(hl),r:W(hr)}));
+}
+
+/* connection */
+function wsUrl(){
+  try{const q=new URLSearchParams(location.search).get('server');if(q&&/^wss?:\/\//.test(q))return q;}catch(e){}
+  if((location.protocol==='http:'||location.protocol==='https:')&&location.host)return (location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws';
+  return null;
+}
+function netClose(){
+  clearTimeout(net.timer);
+  const w=net.ws;net.ws=null;
+  if(w){try{w.close();}catch(e){}}
+  clearRemotes();net.id=null;net.it=null;setLocalIt(false);hudUpdate();
+}
+function netSummary(){
+  if(!net.id)return;
+  const n=remotes.size+1,r=remotes.get(net.it);
+  const itName=net.it===net.id?'you':(r?r.name:null);
+  netStatus('Room '+net.room+': '+n+' player'+(n>1?'s':'')+(n<2?'. Waiting for someone to join.':'. It: '+(itName||'nobody')+'.'),'ok');
+  hudUpdate();
+}
+function netMsg(m){
+  switch(m.t){
+    case 'welcome':{
+      net.id=m.id;net.room=m.room;net.slot=m.slot|0;net.it=m.it;
+      for(const p of m.players)if(p.id!==net.id)addRemote(p);
+      const a=net.slot*Math.PI*2/10;spawn.set(Math.cos(a)*1.6,0,Math.sin(a)*1.6);
+      setLocalIt(m.it===net.id);refreshRemoteIt();netSummary();break;
+    }
+    case 'join':addRemote(m);netSummary();break;
+    case 'leave':removeRemote(m.id);netSummary();break;
+    case 'p':{const r=remotes.get(m.id);if(r&&m.h&&m.q)setTarget(r,m);break;}
+    case 'it':{
+      net.it=m.id;const me=m.id===net.id;setLocalIt(me);refreshRemoteIt();netSummary();
+      if(me){for(const h of hands)pulse(h,1,250);thud(1);hudFlash('YOU ARE IT');}
+      else if(m.by===net.id){for(const h of hands)pulse(h,.8,120);thud(.8);hudFlash('TAGGED');}
+      break;
+    }
+    case 'full':net.noRetry=true;netStatus(m.why==='room'?'That room is full. Pick another room code.':'The server is busy. Try again soon.','bad');break;
+  }
+}
+function netConnect(){
+  netClose();net.noRetry=false;
+  const url=wsUrl();
+  if(!url||typeof WebSocket==='undefined'){netStatus('Single player. Run server.js and open the page from it to play with others.');return;}
+  const room=cleanRoom(roomEl.value),name=cleanName(nameEl.value);
+  roomEl.value=room;nameEl.value=name;saveS('room',room);saveS('name',name);
+  netStatus('Connecting to room '+room+'...');
+  let ws;
+  try{ws=new WebSocket(url);}catch(e){netStatus('Could not reach the multiplayer server.','bad');return;}
+  net.ws=ws;
+  ws.onopen=()=>{if(net.ws!==ws)return;net.everOpen=true;net.fails=0;ws.send(JSON.stringify({t:'join',room,name}));};
+  ws.onmessage=ev=>{if(net.ws!==ws)return;let m;try{m=JSON.parse(ev.data);}catch(e){return;}if(m&&typeof m.t==='string')netMsg(m);};
+  ws.onclose=()=>{
+    if(net.ws!==ws)return;
+    net.ws=null;clearRemotes();net.id=null;net.it=null;setLocalIt(false);hudUpdate();net.fails++;
+    if(net.noRetry)return;
+    if(!net.everOpen&&net.fails>=2){netStatus('No multiplayer server found here. Playing single player.');return;}
+    netStatus('Connection lost. Reconnecting...','bad');
+    net.timer=setTimeout(netConnect,Math.min(15000,1000*Math.pow(2,Math.min(net.fails,4))));
+  };
+  ws.onerror=()=>{};
+}
+joinBtn.addEventListener('click',netConnect);
+roomEl.addEventListener('keydown',e=>{if(e.key==='Enter')netConnect();});
+nameEl.addEventListener('keydown',e=>{if(e.key==='Enter')netConnect();});
+
+/* ---------- loop ---------- */
+let last=0,failed=false;
+function loop(time,frame){
+  try{
+    const dt=last?clampn((time-last)/1000,.001,.05):.016;last=time;
+    if(renderer.xr.isPresenting&&frame)vr(dt,frame);
+    else idle(time/1000);
+    if(renderer.xr.isPresenting)sendPose(time);
+    updateRemotes(dt);
+    if(hudFlashT>0){hudFlashT-=dt;if(hudFlashT<=0)hudUpdate();}
+    floor.position.set(Math.round(rig.position.x/10)*10,0,Math.round(rig.position.z/10)*10);
+    renderer.render(scene,camera);
+  }catch(err){
+    if(!failed){failed=true;setStatus('Something went wrong: '+(err&&err.message||err),'bad');}
+  }
+}
+renderer.setAnimationLoop(loop);
+
+function resize(){
+  if(renderer.xr.isPresenting)return;
+  const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;
+  renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();
+}
+if(window.ResizeObserver)new ResizeObserver(resize).observe(stage);else window.addEventListener('resize',resize);
+resize();
+
+/* ---------- entering and leaving VR ---------- */
+function onEnd(){
+  resetPlayer();
+  camera.position.set(0,1.45,3.4);camera.quaternion.set(0,0,0,1);
+  btn.disabled=false;resize();
+  setStatus('You left VR. Press Enter VR to go back in.');
+}
+async function enter(){
+  audioInit();
+  btn.disabled=true;setStatus('Starting VR...');
+  let session=null;
+  try{
+    session=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor','bounded-floor']});
+    session.addEventListener('end',onEnd);
+    resetPlayer();
+    await renderer.xr.setSession(session);
+    setStatus('In VR. Reach down, plant your hands on the floor and push.','ok');
+  }catch(err){
+    try{if(session)await session.end();}catch(e2){}
+    btn.disabled=false;
+    const n=err&&err.name;
+    if(n==='SecurityError'||n==='NotAllowedError')setStatus('This page is not allowed to start VR here. Open the standalone file or the page itself in your headset browser instead of an embedded viewer.','bad');
+    else setStatus('Could not start VR: '+(err&&err.message||n||'unknown error'),'bad');
+  }
+}
+btn.addEventListener('click',enter);
+
+/* ---------- support check ---------- */
+(function check(){
+  let blocked=false;
+  try{const pp=document.permissionsPolicy||document.featurePolicy;if(pp&&pp.allowsFeature&&!pp.allowsFeature('xr-spatial-tracking'))blocked=true;}catch(e){}
+  if(blocked){setStatus('This embedded viewer does not allow VR. Open the standalone file in your headset browser (or a desktop browser with a headset connected).','bad');return;}
+  if(!navigator.xr||!navigator.xr.isSessionSupported){setStatus('WebXR is not available in this browser. Use a headset browser, or desktop Chrome or Edge with a headset connected.','bad');return;}
+  navigator.xr.isSessionSupported('immersive-vr').then(ok=>{
+    if(ok){btn.disabled=false;setStatus('VR is ready. Press Enter VR.','ok');}
+    else setStatus('No VR headset found. Connect one, or open this page in your headset browser.','bad');
+  }).catch(()=>setStatus('Could not check for a headset. Try opening this page in your headset browser.','bad'));
+})();
+netConnect();
+})();
+</script>
+
+</body>
+</html>
