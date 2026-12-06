@@ -404,10 +404,11 @@ function bodyFromQ(q,o){
   o.lean=Math.max(-.8,Math.min(.3,pitch*.65));o.roll=Math.max(-.5,Math.min(.5,br.y*.6));
   return o;
 }
+const BODY_SHORT=.55;   // bodies are about half as tall as they were: shorter than your arms
 function placeBody(m,hx,hy,hz,yaw,lean,roll,back){
   const s=Math.max(.75,Math.min(1.6,Math.min(hy,1.9)/1.05));
   m.rotation.order='YXZ';m.rotation.set(lean,yaw,roll);
-  m.scale.set(1+(s-1)*.5,s,1+(s-1)*.5);
+  m.scale.set(1+(s-1)*.5,s*BODY_SHORT,1+(s-1)*.5);
   m.position.set(hx+Math.sin(yaw)*back,hy,hz+Math.cos(yaw)*back);
 }
 function addRemote(p){
@@ -612,12 +613,15 @@ function makeHandModel(side,color){
 }
 for(const h of hands){
   h.mat.visible=false;                         // the plain ball stays for collisions but is not drawn
+  try{h.ray=renderer.xr.getController(h.i);rig.add(h.ray);}catch(e){h.ray=null;}   // the pointing direction of the controller
   h.model=makeHandModel(h.side,h.base);h.model.visible=false;rig.add(h.model);h.hmat=h.model.userData.hm.material;
 }
+// the hand follows where the controller POINTS (its ray), so a controller held out in front gives fingers straight ahead, thumb up, palm sideways
+function handQ(h){return h.ray&&h.ray.visible?h.ray.quaternion:h.grip.quaternion;}
 function updateHandModels(){
   for(const h of hands){
     const show=h.tracked&&h.mesh.visible;h.model.visible=show;if(!show)continue;
-    h.model.position.copy(h.mesh.position);h.model.quaternion.copy(h.grip.quaternion);
+    h.model.position.copy(h.mesh.position);h.model.quaternion.copy(handQ(h));
     try{if(HAND_TEX){h.hmat.color.setHex(net.localIt?0xff5a46:0xffffff);h.hmat.emissive.setHex(net.localIt?0xff2a1a:0xffffff);}}catch(e){}
   }
 }
@@ -702,8 +706,8 @@ function q2(bone,q){if(q.every(Number.isFinite))bone.quaternion.set(q[0],q[1],q[
 function updateGorilla(r){
   const g=r.gm;if(!g)return;
   try{
-  // the model exactly as made: its own size (scale 1), no bone changed. It is only placed, so its head centre sits on the player's head, and turned with them.
-  const s=1;g.s=s;g.pivot.scale.setScalar(s);g.pivot.position.set(GB.hc[0]*s,-GB.hc[1]*s,GB.hc[2]*s);
+  // the model as made (no bone changed), shrunk evenly so the whole body is shorter than your arms. It is only placed, so its head centre sits on the player's head, and turned with them.
+  const s=BODY_SHORT;g.s=s;g.pivot.scale.setScalar(s);g.pivot.position.set(GB.hc[0]*s,-GB.hc[1]*s,GB.hc[2]*s);
   g.av.position.copy(r.c.h);g.av.rotation.order='YXZ';g.av.rotation.set(BDr.lean,r.byaw||0,BDr.roll);
   g.av.updateMatrixWorld(true);
   for(let i=0;i<2;i++)r.arms[i].visible=false;   // the model's hands (below) follow the controllers; its arms stay as made
@@ -1674,7 +1678,7 @@ function updateComputer(dt){
     const idx=i++;
     if(!h.tracked||!h.mesh.visible){PC.last[idx]=false;continue;}
     // fingertip: 15 cm in front of the controller, along where it points
-    gv.set(0,0,-.15).applyQuaternion(h.grip.quaternion);
+    gv.set(0,0,-.15).applyQuaternion(handQ(h));
     const wx=rig.position.x+h.cur.x+gv.x-PC.c[0],wy=rig.position.y+h.cur.y+gv.y-PC.c[1],wz=rig.position.z+h.cur.z+gv.z-PC.c[2];
     const lx=wx*PC.r[0]+wy*PC.r[1]+wz*PC.r[2],ly=wx*PC.u[0]+wy*PC.u[1]+wz*PC.u[2],lz=wx*PC.n[0]+wy*PC.n[1]+wz*PC.n[2];
     const near=lz<.02&&lz>-.12&&Math.abs(lx)<PC_W/2&&Math.abs(ly)<PC_H/2;
